@@ -226,6 +226,16 @@ http.createServer(async (req, res) => {
     // public settings for the app and website
     if (url.pathname === '/api/config' && req.method === 'GET') return json(res, 200, CONFIG, origin);
 
+    // user reports (items, shops, chats, comments) for moderation; reviewed in the admin dashboard
+    if (url.pathname === '/api/report' && req.method === 'POST') {
+      const ip = req.headers['x-real-ip'] || req.socket.remoteAddress || '';
+      if (limited('r' + ip)) return json(res, 429, { error: 'Too many reports, try again later' }, origin);
+      let b = {}; try { b = await readBody(req); } catch (_) {}
+      const kind = ['post', 'shop', 'user', 'comment'].includes(b.kind) ? b.kind : 'other';
+      logTo('reports.jsonl', { t: Date.now(), kind, h: clean(b.h, 40), id: clean(b.id, 40), i: clean(b.i, 6), reason: clean(b.reason, 60), text: clean(b.text, 300), by: clean(b.by, 40) });
+      console.log('report', kind, clean(b.h, 40), clean(b.reason, 60));
+      return json(res, 200, { ok: true }, origin);
+    }
     // analytics: tiny anonymous events (no names, no emails)
     if (url.pathname === '/api/t' && req.method === 'POST') {
       const ip = req.headers['x-real-ip'] || req.socket.remoteAddress || '';
@@ -289,6 +299,7 @@ http.createServer(async (req, res) => {
         const pass = String(b.pass || ''); if (pass.length < 6) return json(res, 400, { error: 'Password: at least 6 characters' });
         const adm = readAdmin(); fs.writeFileSync(ADMIN_FILE, JSON.stringify({ ...adm, hash: hashPass(pass), changed: Date.now() }), { mode: 0o600 }); return json(res, 200, { ok: true });
       }
+      if (url.pathname === '/api/admin/reports') return json(res, 200, readLog('reports.jsonl').reverse().slice(0, 500));
       if (url.pathname === '/api/admin/attempts') return json(res, 200, readLog('attempts.jsonl').reverse().slice(0, 500));
       if (url.pathname === '/api/admin/payments') return json(res, 200, readLog('payments.jsonl').reverse().slice(0, 500));
       if (url.pathname === '/api/admin/stats') {
